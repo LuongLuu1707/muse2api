@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -50,6 +51,34 @@ def wake_confirm_seconds() -> float:
         return WAKE_CONFIRM_SECONDS
 
 
+# How the assistant words "no video from this country" (seen 2026-12, English and
+# Vietnamese). It often attaches a zoomed still as a "draft" video along with it.
+_REGION_REFUSAL = re.compile(
+    r"(?:\bnot |n['\u2019]t |\bun)(?:currently )?(?:available|supported|offered)\b[^.\n]{0,80}"
+    r"\b(?:country|region)\b"
+    r"|\bregion(?:al)?[ -](?:error|block|lock|restriction)"
+    r"|không (?:được )?(?:khả dụng|hỗ trợ|có sẵn)[^.\n]{0,80}(?:quốc gia|khu vực)", re.I)
+
+
+# How it words the stand-in it makes from a still image.
+_DRAFT = re.compile(r"\bdraft\b|animated still|still (?:image|version)|bản nháp|ảnh tĩnh", re.I)
+
+
+def region_refusal(replies: list[str], *, has_media: bool) -> str | None:
+    """The reply that refuses a video by country, or None.
+
+    The assistant may report a region error and then get the video on a retry, so with
+    media attached a refusal only counts when it is the last word or comes with talk of
+    a draft."""
+    hits = [i for i, text in enumerate(replies) if _REGION_REFUSAL.search(text or "")]
+    if not hits:
+        return None
+    refusal, later = replies[hits[-1]], " ".join(replies[hits[-1] + 1:]).strip()
+    if has_media and later and not _DRAFT.search(f"{refusal} {later}"):
+        return None
+    return refusal
+
+
 def cookie_header(cookies: dict[str, str]) -> str:
     return "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
 
@@ -79,6 +108,7 @@ def _json_body(resp: httpx.Response) -> dict:
 async def renew_session(
     cookies: dict[str, str],
     *,
+    proxy: str | None = None,
     wake_vm: bool = True,
     timeout: float = 15.0,
     confirm_s: float | None = None,
@@ -104,7 +134,7 @@ async def renew_session(
     }
     jar = dict(cookies)
     expires: dict[str, int] = {}
-    async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=timeout, headers=headers, proxy=proxy) as client:
         resp = await client.get(SESSION_API, headers={"Cookie": cookie_header(jar)})
         if resp.status_code in (401, 403):
             raise UpstreamAuthError(f"session rejected by upstream (HTTP {resp.status_code})")

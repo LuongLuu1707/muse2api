@@ -12,6 +12,7 @@ from ..core.matting import Matting
 from ..core.media import MediaStore
 from ..drivers.base import MuseDriver
 from ..drivers.registry import create_driver
+from ..upstream.egress import Egress
 from .gateway import Gateway
 from .request_log import RequestLog, current_record
 from .tasks import Task, TaskManager
@@ -52,7 +53,8 @@ class Services:
             settings=settings,
             driver=driver,
             pool=pool,
-            gateway=Gateway(pool, driver, max_failover=settings.max_failover),
+            gateway=Gateway(pool, driver, max_failover=settings.max_failover,
+                            egress=Egress(settings.browser_proxy, settings.video_country)),
             tasks=TaskManager(settings.tasks_file, on_finish=record_outcome),
             media=MediaStore(settings.media_dir),
             matting=Matting(settings.matting_model),

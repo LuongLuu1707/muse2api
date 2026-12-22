@@ -33,6 +33,7 @@ from ...errors import (
     UpstreamError,
     UpstreamQuotaError,
     UpstreamRefused,
+    UpstreamRegionBlocked,
     UpstreamTimeout,
 )
 from ...upstream import muse
@@ -748,13 +749,17 @@ class BrowserDriver(MuseDriver):
     # a minute later, and the failover started the whole generation over.
     _OVERRUN_FACTOR = 2.5
 
+    _ATTACHED_SETTLE_S = 20.0
+    """How long a reply may keep going after its video arrived before the video is taken."""
+
     async def _wait_media(self, tab: _Tab, base: dict, kind: str, timeout: float,
                           on_progress, cancel: asyncio.Event | None) -> dict:
         base_atts = len(base.get("attachments", []))
-        base_count = base.get("agentCount", 0)
+        base_count = first_reply = base.get("agentCount", 0)
         grace = self._MEDIA_GRACE.get(kind, 8.0)
         started = time.monotonic()
         text_done_at: float | None = None
+        attached_at: float | None = None
         denied = asked_to_attach = busy = False
         while True:
             elapsed = time.monotonic() - started
@@ -770,6 +775,21 @@ class BrowserDriver(MuseDriver):
                 continue
             new_atts = st.get("attachments", [])[base_atts:]
             fresh = [a for a in new_atts if a.get("src") and a.get("kind") == kind]
+            if kind == "video":
+                posters = [a for a in new_atts
+                           if a.get("kind") == "image" and "video" in (a.get("tid") or "")]
+                if (fresh or posters) and st.get("generating"):
+                    # The sentence calling it a draft can follow the file.
+                    attached_at = attached_at or time.monotonic()
+                    if time.monotonic() - attached_at < self._ATTACHED_SETTLE_S:
+                        continue
+                if fresh or posters or not st.get("generating"):
+                    refusal = muse.region_refusal(st.get("agentTexts", [])[first_reply:],
+                                                  has_media=bool(fresh or posters))
+                    if refusal:
+                        raise UpstreamRegionBlocked(refusal[:300])
+                if posters and not fresh and (opened := await self._open_video(tab)):
+                    return opened
             if fresh:
                 return fresh[-1]
             busy = bool(st.get("generating")) or any(kind in (a.get("tid") or "") for a in new_atts)
@@ -817,6 +837,19 @@ class BrowserDriver(MuseDriver):
             log.warning("%s still generating after %.0fs; giving up", kind, elapsed)
         raise UpstreamTimeout(f"{kind} generation timed out")
 
+    async def _open_video(self, tab: _Tab) -> dict | None:
+        """Open the newest video attachment and return the player's video. The dialog stays
+        open (closing it may drop the blob) until ``_generate`` has the file."""
+        if not await tab.session.evaluate(dom.OPEN_LAST_VIDEO):
+            return None
+        for _ in range(30):
+            await asyncio.sleep(0.5)
+            if att := await tab.session.evaluate(dom.DIALOG_VIDEO):
+                return {**att, "dialog": True}
+        log.warning("video attachment opened but no video loaded; retrying")
+        await self._escape(tab)
+        return None
+
     _VIDEO_EXT = (".mp4", ".webm", ".mov", ".m4v")
     _IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")
     _MEDIA_HOSTS = ("videodelivery.net", "cloudflarestream.com", "cloudflarestorage.com",
@@ -861,7 +894,10 @@ class BrowserDriver(MuseDriver):
         try:
             base = await self._prepare(tab, prompt, images)
             att = await self._wait_media(tab, base, kind, timeout, on_progress, cancel)
-            return await self._download(tab, att, kind)
+            result = await self._download(tab, att, kind)
+            if att.get("dialog"):
+                await self._escape(tab)
+            return result
         except CDPError as exc:
             await self._close_tab(tab)
             raise UpstreamError(f"browser error: {exc}") from exc
@@ -886,7 +922,7 @@ class BrowserDriver(MuseDriver):
 
     # ------------------------------------------------------------ session
     async def renew_session(self, account: Account) -> SessionInfo:
-        info = await muse.renew_session(account.cookies)
+        info = await muse.renew_session(account.cookies, proxy=self.settings.browser_proxy or None)
         # Cookies live in the account's browser context, so writing the rotated ones
         # through any open tab updates every tab and keeps hot and warm pages alive.
         async with self._tab_cond:

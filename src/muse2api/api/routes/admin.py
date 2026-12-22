@@ -91,6 +91,7 @@ async def status(svc: Services = Depends(get_services)) -> dict:
         "version": __version__,
         "driver": await svc.driver.health(),
         "capabilities": svc.driver.capabilities.__dict__,
+        "egress": await svc.gateway.egress.snapshot(),
         "accounts": svc.pool.stats(),
     }
 
