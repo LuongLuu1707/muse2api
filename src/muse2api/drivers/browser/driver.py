@@ -880,7 +880,7 @@ class BrowserDriver(MuseDriver):
 
     async def generate_video(self, account: Account, req: VideoRequest) -> MediaResult:
         prompt = self._media_prompt(req.prompt, "video", req.size, req.duration)
-        images = [req.first_frame] if req.first_frame else []
+        images = ([req.first_frame] if req.first_frame else []) + req.reference_images
         return await self._generate(account, prompt, images, "video", req.timeout,
                                     req.on_progress, req.cancel)
 

@@ -17,6 +17,7 @@ import asyncio
 import base64
 import contextlib
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -56,6 +57,12 @@ HISTORY_POLL_S = 3.0
 STABLE_GAP_S = 3.0
 MEDIA_GRACE_S = {"image": 8.0, "video": 90.0}
 OVERRUN_FACTOR = 2.5
+# "Creating your 30 second video": Muse closes the turn and delivers the file minutes later.
+_STILL_MAKING = re.compile(
+    r"\bđang (?:được )?(?:tạo|dựng|render|xử lý)|\b(?:generating|creating|rendering|making|working on)\b", re.I)
+_GAVE_UP = re.compile(
+    r"\b(?:can't|can’t|cannot|couldn't|couldn’t|unable|failed|not available|unavailable)\b"
+    r"|không thể|chưa tạo được|không tạo được|không khả dụng|thất bại", re.I)
 """Soft timeout while Muse still reports the task running (same as the browser driver)."""
 
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
@@ -354,8 +361,11 @@ class HttpDriver(MuseDriver):
                         if turn.status == "failed":
                             _raise_signal(None, turn.text or "Muse reported the task failed")
                         no_media_since = no_media_since or time.monotonic()
-                        if time.monotonic() - no_media_since >= MEDIA_GRACE_S.get(kind, 8.0):
-                            text = turn.text
+                        text = turn.text
+                        background = (kind == "video" and _STILL_MAKING.search(text)
+                                      and not _GAVE_UP.search(text))
+                        if (not background and
+                                time.monotonic() - no_media_since >= MEDIA_GRACE_S.get(kind, 8.0)):
                             if classify(None, text):
                                 _raise_signal(None, text)
                             raise UpstreamRefused(
@@ -407,7 +417,7 @@ class HttpDriver(MuseDriver):
 
     async def generate_video(self, account: Account, req: VideoRequest) -> MediaResult:
         prompt = self._media_prompt(req.prompt, "video", req.size, req.duration)
-        images = [req.first_frame] if req.first_frame else []
+        images = ([req.first_frame] if req.first_frame else []) + req.reference_images
         got = await self._generate(account, prompt, images, "video", req.timeout,
                                    req.on_progress, req.cancel)
         return got[-1]

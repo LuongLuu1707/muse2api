@@ -544,3 +544,19 @@ async def test_browser_set_cookies_host_prefix_uses_url():
     host = by_name["__Host-hatch_one_tap"]
     assert "domain" not in host
     assert host["url"] == "https://muse.ai/" and host["path"] == "/" and host["secure"]
+
+
+def test_video_reference_images_reach_the_task(client, auth):
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    r = client.post("/v1/videos", headers=auth, json={"prompt": "tea", "images": [png, png]})
+    assert r.status_code == 200
+    r = client.post("/v1/videos", headers=auth, json={"prompt": "tea", "images": [png] * 11})
+    assert r.status_code in (400, 422)
+
+
+def test_background_render_wording():
+    from muse2api.drivers.http.driver import _GAVE_UP, _STILL_MAKING
+    making = "Đang tạo video 30 giây dọc 9:16 — đã gọi công cụ một lần"
+    assert _STILL_MAKING.search(making) and not _GAVE_UP.search(making)
+    refused = "Đang tạo video.\n\nChưa tạo được video — không khả dụng ở quốc gia này"
+    assert _GAVE_UP.search(refused)
