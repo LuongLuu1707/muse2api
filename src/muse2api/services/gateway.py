@@ -11,6 +11,7 @@ from ..accounts.model import Account
 from ..accounts.pool import AccountPool, Lease
 from ..drivers.base import ChatRequest, ImageRequest, MediaResult, MuseDriver, VideoRequest
 from ..errors import UpstreamError
+from ..upstream.egress import Egress
 from .request_log import note_account
 
 log = logging.getLogger(__name__)
@@ -20,10 +21,12 @@ _ANONYMOUS = Account(id="anonymous", label="driver without accounts")
 
 
 class Gateway:
-    def __init__(self, pool: AccountPool, driver: MuseDriver, *, max_failover: int = 2) -> None:
+    def __init__(self, pool: AccountPool, driver: MuseDriver, *, max_failover: int = 2,
+                 egress: Egress | None = None) -> None:
         self.pool = pool
         self.driver = driver
         self.max_failover = max_failover
+        self.egress = egress or Egress()
 
     @asynccontextmanager
     async def _lease(self, exclude: list[str], hint: str | None,
@@ -80,4 +83,5 @@ class Gateway:
         return await self._run(lambda acc: self.driver.generate_image(acc, req), kind="image")
 
     async def generate_video(self, req: VideoRequest) -> MediaResult:
+        await self.egress.require_video_country()
         return await self._run(lambda acc: self.driver.generate_video(acc, req), kind="video")

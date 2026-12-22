@@ -87,3 +87,9 @@ class UpstreamRefused(UpstreamError):
 
     code = "upstream_refused"
     retryable = False
+
+
+class UpstreamRegionBlocked(UpstreamRefused):
+    """muse.ai does not offer this from the country it sees the request coming from."""
+
+    code = "region_blocked"

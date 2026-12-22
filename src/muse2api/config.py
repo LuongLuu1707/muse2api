@@ -56,8 +56,14 @@ class Settings(BaseSettings):
     headless: bool = True
     browser_proxy: str = Field(
         default="",
-        description="Proxy for the browser only, e.g. socks5://127.0.0.1:10808 or http://10.144.1.10:8080. "
-        "Python's own calls (session renewal) follow http_proxy/https_proxy instead.",
+        description="Proxy for all muse.ai traffic (browser, gateway socket, session renewal), "
+        "e.g. socks5://127.0.0.1:10808 or http://10.144.1.10:8080. Empty: session renewal still "
+        "follows http_proxy/https_proxy.",
+    )
+    video_country: str = Field(
+        default="",
+        description="Two-letter country muse.ai must see for video, e.g. US. When set, a video "
+        "request from anywhere else fails at once with code region_blocked. Empty disables.",
     )
     browser_profile_dir: Path | None = None
     page_ready_timeout: float = 45.0

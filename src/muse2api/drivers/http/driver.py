@@ -31,6 +31,7 @@ from ...errors import (
     UpstreamError,
     UpstreamQuotaError,
     UpstreamRefused,
+    UpstreamRegionBlocked,
     UpstreamTimeout,
 )
 from ...upstream import muse
@@ -55,6 +56,9 @@ UPLOAD_CHUNK = 512 * 1024
 UPLOAD_DIR = "workspace/user/files/"
 HISTORY_POLL_S = 3.0
 STABLE_GAP_S = 3.0
+SETTLE_S = {"image": STABLE_GAP_S * 2, "video": 20.0}
+"""How long files must stay the same before a still-running reply is taken as delivered. Longer
+for video: the sentence saying it is only a draft can follow the file."""
 MEDIA_GRACE_S = {"image": 8.0, "video": 90.0}
 OVERRUN_FACTOR = 2.5
 # "Creating your 30 second video": Muse closes the turn and delivers the file minutes later.
@@ -322,6 +326,15 @@ class HttpDriver(MuseDriver):
         suffix = f" ({', '.join(hints)})" if hints else ""
         return f"{verb}{suffix}: {prompt}"
 
+    @staticmethod
+    def _check_region(kind: str, turn: GwTurn, *, has_media: bool) -> None:
+        if kind != "video":
+            return
+        refusal = muse.region_refusal([*turn.commentary.split("\n\n"), turn.answer],
+                                      has_media=has_media)
+        if refusal:
+            raise UpstreamRegionBlocked(refusal[:300])
+
     async def _follow_media(self, account: Account, sid: str, kind: str, timeout: float,
                             on_progress, cancel: asyncio.Event | None) -> list[GwFile]:
         client = await self._client(account)
@@ -355,11 +368,13 @@ class HttpDriver(MuseDriver):
                         sig = tuple(f.path for f in got)
                         if sig != files_sig:
                             files_sig, files_since = sig, time.monotonic()
-                        if done or time.monotonic() - files_since >= STABLE_GAP_S * 2:
+                        if done or time.monotonic() - files_since >= SETTLE_S.get(kind, 6.0):
+                            self._check_region(kind, turn, has_media=True)
                             return got
                     elif done:
                         if turn.status == "failed":
                             _raise_signal(None, turn.text or "Muse reported the task failed")
+                        self._check_region(kind, turn, has_media=False)
                         no_media_since = no_media_since or time.monotonic()
                         text = turn.text
                         background = (kind == "video" and _STILL_MAKING.search(text)
@@ -424,7 +439,7 @@ class HttpDriver(MuseDriver):
 
     # ------------------------------------------------------------ session
     async def renew_session(self, account: Account) -> SessionInfo:
-        info = await muse.renew_session(account.cookies)
+        info = await muse.renew_session(account.cookies, proxy=self.settings.browser_proxy or None)
         conn = self._conns.get(account.id)
         if conn is not None:
             conn.client.cookies.update(info.cookies)

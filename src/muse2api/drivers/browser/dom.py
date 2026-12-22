@@ -69,7 +69,8 @@ CHAT_STATE = f"""(() => {{
   }});
   scrollers.forEach(e => {{ e.scrollTop = e.scrollHeight; }});
   const bubbles = [...document.querySelectorAll({q(AGENT_BUBBLE)})];
-  const last = bubbles.length ? (bubbles[bubbles.length - 1].innerText || '').trim() : '';
+  const texts = bubbles.map(b => (b.innerText || '').trim());
+  const last = texts.length ? texts[texts.length - 1] : '';
   const atts = [...document.querySelectorAll({q(ATTACHMENT)})].map(a => {{
     const v = a.querySelector('video'), i = a.querySelector('img');
     const m = v || i;
@@ -82,11 +83,30 @@ CHAT_STATE = f"""(() => {{
     }};
   }});
   const tail = document.body ? document.body.innerText.slice(-600) : '';
-  return {{ agentCount: bubbles.length, lastText: last,
+  return {{ agentCount: bubbles.length, lastText: last, agentTexts: texts,
             generating: !!document.querySelector({q(STOP_BUTTON)}),
             approval: !!document.querySelector({q(APPROVAL_CARD)}),
             attachments: atts, tail }};
 }})()"""
+
+
+# A video attachment shows only its poster image (since 2026-12); the <video> exists once
+# it is opened, inside a dialog. The page's other <video> elements are the Muse avatar.
+OPEN_LAST_VIDEO = f"""(() => {{
+  const all = [...document.querySelectorAll({q(ATTACHMENT)})]
+    .filter(a => (a.getAttribute('data-testid') || '').includes('video'));
+  const a = all[all.length - 1];
+  const b = a && a.querySelector('[role=button],button');
+  if (!b) return false;
+  b.click();
+  return true;
+}})()"""
+
+DIALOG_VIDEO = """(() => {
+  const v = document.querySelector('[role=dialog] video, [aria-modal=true] video');
+  const src = v ? (v.currentSrc || v.src || '') : '';
+  return src && v.videoWidth ? { src, kind: 'video', w: v.videoWidth, h: v.videoHeight } : null;
+})()"""
 
 
 # Click "Deny" on every pending approval card; the agent then carries on without
