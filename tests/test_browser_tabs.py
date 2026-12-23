@@ -530,3 +530,18 @@ async def test_a_failed_warm_round_is_retried(tmp_path, monkeypatch, fast):
     await drv._fill_warm(ACC)
     assert len(attempts) == 2
     assert sum(t.warm for t in drv._tabs[ACC.id]) == 1
+
+
+async def test_only_accounts_that_serve_chat_are_warmed(tmp_path, monkeypatch):
+    drv = BrowserDriver(Settings(_env_file=None, data_dir=tmp_path, warm_threads=1))
+    drv._browser = object()
+    warmed = []
+
+    async def fill(account):
+        warmed.append(account.id)
+
+    monkeypatch.setattr(drv, "_fill_warm", fill)
+    for name, kinds in (("video", ["video"]), ("chat", ["chat"]), ("all", [])):
+        drv.prewarm(Account(id=name, meta={"kinds": kinds}))
+    await asyncio.gather(*drv._warming.values())
+    assert warmed == ["chat", "all"]

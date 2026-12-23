@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ...accounts.model import Account
+from ...accounts.pool import allows_kind
 from ...config import Settings
 from ...core.prompt import followup_text
 from ...errors import (
@@ -653,7 +654,8 @@ class BrowserDriver(MuseDriver):
 
     def prewarm(self, account: Account) -> None:
         """Top up ``account``'s warm threads in the background (``MUSE2API_WARM_THREADS``)."""
-        if self.settings.warm_threads <= 0 or self._browser is None:
+        if (self.settings.warm_threads <= 0 or self._browser is None
+                or not allows_kind(account, "chat")):
             return
         task = self._warming.get(account.id)
         if task and not task.done():
