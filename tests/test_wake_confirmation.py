@@ -102,6 +102,15 @@ async def test_never_running_is_not_ok_and_stops_at_the_deadline(upstream):
     assert upstream["gets"] == 1 + 4  # the initial read, then polls at t=0, 2, 4, 6
 
 
+async def test_unknown_state_does_not_block_video(upstream):
+    upstream["sessions"] = [session("UNKNOWN")]  # and 403 on the wake: the VM works all the same
+    info = await _renew(FakeClock(), confirm_s=4, poll_s=2)
+    assert info.meta["vm_wake_ok"] is None and info.meta["vm_state_after"] == "UNKNOWN"
+    acc = Account(id="a0")
+    note_wake(acc, info.meta)
+    assert "video" not in (acc.meta.get("kind_blocked_until") or {})
+
+
 @pytest.mark.parametrize("failure", [httpx.Response(503, text="busy"),
                                      httpx.ConnectError("connection reset")])
 async def test_session_errors_while_confirming(upstream, failure):

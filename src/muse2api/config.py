@@ -62,8 +62,9 @@ class Settings(BaseSettings):
     )
     video_country: str = Field(
         default="",
-        description="Two-letter country muse.ai must see for video, e.g. US. When set, a video "
-        "request from anywhere else fails at once with code region_blocked. Empty disables.",
+        description="Two-letter country muse.ai must see for video, e.g. US, or a comma list of "
+        "accepted ones, e.g. JP,US. When set, a video request from anywhere else fails at "
+        "once with code region_blocked. Empty disables.",
     )
     browser_profile_dir: Path | None = None
     page_ready_timeout: float = 45.0

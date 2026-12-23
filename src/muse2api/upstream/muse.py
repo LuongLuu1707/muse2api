@@ -124,7 +124,7 @@ async def renew_session(
     ``MUSE2API_WAKE_CONFIRM_S``, 20s) runs out. ``meta["vm_state_after"]`` is the
     last state seen while polling (None when no poll succeeded) and
     ``meta["vm_wake_ok"]`` is True for RUNNING, False for any other state seen, and
-    None when no state was seen. ``meta["vm_wake_http"]`` records the wake's own
+    None when no state was seen or it was ``UNKNOWN``. ``meta["vm_wake_http"]`` records the wake's own
     status code (or exception name) for diagnosis."""
     headers = {
         "User-Agent": USER_AGENT,
@@ -165,8 +165,9 @@ async def renew_session(
                 client, jar, expires, timeout=timeout,
                 confirm_s=wake_confirm_seconds() if confirm_s is None else confirm_s,
                 poll_s=poll_s, sleep=sleep, clock=clock)
-            # None when no poll answered: unknown is not evidence the VM is down.
-            meta["vm_wake_ok"] = (None if meta["vm_state_after"] is None
+            # None when no poll answered, or muse.ai itself reports UNKNOWN (it does so
+            # for VMs that serve requests fine): not evidence the VM is down.
+            meta["vm_wake_ok"] = (None if meta["vm_state_after"] in (None, "UNKNOWN")
                                   else meta["vm_state_after"] == "RUNNING")
 
     return SessionInfo(ok=meta["session_status"] == "assigned", cookies=jar,

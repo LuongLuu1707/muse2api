@@ -201,8 +201,8 @@ async def test_http_rejects_a_draft_and_takes_a_real_video(tmp_path, monkeypatch
 
 
 # ---------------------------------------------------------------- egress
-def _egress(monkeypatch, answers, **kw):
-    e = Egress("http://127.0.0.1:1", "us", poll=0, **{"wait": 0, **kw})
+def _egress(monkeypatch, answers, country="us", **kw):
+    e = Egress("http://127.0.0.1:1", country, poll=0, **{"wait": 0, **kw})
 
     async def lookup():
         return answers.pop(0) if len(answers) > 1 else answers[0]
@@ -222,6 +222,14 @@ async def test_wrong_country_and_dead_proxy_have_their_own_codes(monkeypatch):
 
 async def test_a_reconnecting_tunnel_gets_time_to_come_back(monkeypatch):
     await _egress(monkeypatch, [None, None, "US"], wait=5).require_video_country()
+
+
+async def test_any_country_of_the_list_will_do(monkeypatch):
+    for seen, ok in (("JP", True), ("US", True), ("KR", False)):
+        e = _egress(monkeypatch, [seen], country="jp, US")
+        assert (await e.snapshot())["video_ok"] is ok
+    with pytest.raises(UpstreamRegionBlocked, match="needs JP or US"):
+        await _egress(monkeypatch, ["KR"], country="jp, US").require_video_country()
 
 
 async def test_the_country_is_cached_but_a_failure_is_not(monkeypatch):

@@ -25,7 +25,9 @@ class Egress:
     def __init__(self, proxy: str = "", video_country: str = "", *, ttl: float = 60.0,
                  wait: float = 90.0, poll: float = 5.0) -> None:
         self.proxy = proxy
-        self.video_country = video_country.strip().upper()
+        # One country or a comma list ("JP,US"): any of them will do.
+        self.video_countries = [c.strip().upper() for c in video_country.split(",") if c.strip()]
+        self.video_country = ",".join(self.video_countries)
         self.ttl, self.wait, self.poll = ttl, wait, poll
         self._country: str | None = None
         self._checked_at = 0.0
@@ -55,7 +57,7 @@ class Egress:
         country = await self.country() if self.proxy or self.video_country else None
         return {"proxied": bool(self.proxy), "country": country,
                 "video_country": self.video_country or None,
-                "video_ok": not self.video_country or country == self.video_country,
+                "video_ok": not self.video_countries or country in self.video_countries,
                 "checked_at": self._checked_at}
 
     async def require_video_country(self) -> None:
@@ -68,10 +70,10 @@ class Egress:
         while country is None and time.monotonic() < deadline:
             await asyncio.sleep(self.poll)
             country = await self.country(fresh=True)
-        if country == self.video_country:
+        if country in self.video_countries:
             return
         if country is None:
             raise UpstreamRegionBlocked("the network path to muse.ai is down (proxy not answering)",
                                         code="egress_down")
         raise UpstreamRegionBlocked(
-            f"muse.ai would see this gateway in {country}; video needs {self.video_country}")
+            f"muse.ai would see this gateway in {country}; video needs {self.video_country.replace(',', ' or ')}")
