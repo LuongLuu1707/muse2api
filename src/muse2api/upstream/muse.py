@@ -81,7 +81,8 @@ def region_refusal(replies: list[str], *, has_media: bool) -> str | None:
 
 # "That first try hit a region error, so I'm retrying the real video once now."
 _RETRYING = re.compile(
-    r"\bretrying\b|\btrying (?:\w+ ){0,3}(?:again|once more)\b|đang thử (?:\w+ ){0,3}lại", re.I)
+    r"\bI(?:['\u2019]m| am) (?:now )?(?:retrying|trying (?:\w+ ){0,3}(?:again|once more))\b"
+    r"|đang thử (?:\w+ ){0,3}lại", re.I)
 
 
 def is_retrying(refusal: str) -> bool:

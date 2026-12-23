@@ -30,6 +30,10 @@ REFUSALS = [
     "draft instead — the model mid-turn in the bright studio",
     "lần này mình không tạo được video — tính năng tạo video hiện không khả dụng ở quốc gia/khu "
     "vực của tài khoản này, nên không có file MP4",
+    "I couldn't generate that video — video generation isn't available for this account in your "
+    "country or region, so retrying won't help.",
+    "Mình chưa tạo được clip này — tính năng tạo video hiện không khả dụng cho tài khoản ở khu vực "
+    "này, nên thử lại cũng sẽ không qua được.",
 ]
 VIDEO = {"tid": "hatch-chat-attachment-presentation-video", "kind": "video", "src": "blob:v"}
 NO_BASE = {"agentCount": 0, "attachments": []}
