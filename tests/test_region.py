@@ -168,6 +168,26 @@ async def test_browser_opens_a_video_that_is_shown_as_a_poster(browser, monkeypa
     assert opened == [True]
 
 
+async def test_browser_keeps_a_slow_video_open_until_it_has_loaded(browser, monkeypatch):
+    from muse2api.drivers.browser import dom
+
+    polls, escapes = [], []
+
+    class Session(_Session):
+        async def evaluate(self, expr, **_):
+            if expr == dom.OPEN_LAST_VIDEO:
+                return True
+            polls.append(expr)
+            return {"src": "blob:v", "kind": "video"} if len(polls) > 100 else None  # 50 s at 0.5 s
+
+    async def escape(_tab):
+        escapes.append(True)
+
+    monkeypatch.setattr(browser, "_escape", escape)
+    got = await browser._open_video(_Tab("a0", "ctx", "t", Session([])))
+    assert (got["src"], escapes) == ("blob:v", [])
+
+
 # ---------------------------------------------------------------- http driver
 async def _follow(tmp_path, monkeypatch, turn, kind="video"):
     drv = http_mod.HttpDriver(Settings(_env_file=None, data_dir=tmp_path))

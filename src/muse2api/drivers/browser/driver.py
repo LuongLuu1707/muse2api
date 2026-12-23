@@ -751,6 +751,8 @@ class BrowserDriver(MuseDriver):
 
     _ATTACHED_SETTLE_S = 20.0
     """How long a reply may keep going after its video arrived before the video is taken."""
+    _VIDEO_LOAD_S = 120.0
+    """How long an opened video may take to download into its player."""
 
     async def _wait_media(self, tab: _Tab, base: dict, kind: str, timeout: float,
                           on_progress, cancel: asyncio.Event | None) -> dict:
@@ -842,7 +844,10 @@ class BrowserDriver(MuseDriver):
         open (closing it may drop the blob) until ``_generate`` has the file."""
         if not await tab.session.evaluate(dom.OPEN_LAST_VIDEO):
             return None
-        for _ in range(30):
+        # The player downloads the whole file first, and closing the dialog starts that over:
+        # through a slow proxy it needs far longer than on a direct line.
+        deadline = time.monotonic() + self._VIDEO_LOAD_S
+        while time.monotonic() < deadline:
             await asyncio.sleep(0.5)
             if att := await tab.session.evaluate(dom.DIALOG_VIDEO):
                 return {**att, "dialog": True}
