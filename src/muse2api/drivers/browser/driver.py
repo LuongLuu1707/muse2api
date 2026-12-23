@@ -105,6 +105,8 @@ class _Tab:
     stale: bool = False
     """Cookies were renewed; close this tab once it is idle."""
     closed: bool = False
+    used_at: float = field(default_factory=time.monotonic)
+    """When a request last left the tab."""
 
     @property
     def has_state(self) -> bool:
@@ -213,6 +215,7 @@ class BrowserDriver(MuseDriver):
         # Free the tab before taking the lock: a request cancelled while waiting for
         # the lock (client gone) must not leave its tab marked busy for good.
         tab.busy = False
+        tab.used_at = time.monotonic()
         await asyncio.shield(self._notify_tabs())
         if tab.stale:
             await self._close_tab(tab)
@@ -523,6 +526,28 @@ class BrowserDriver(MuseDriver):
                 return
         raise UpstreamTimeout("saved conversation did not become ready")
 
+    _IDLE_RELOAD_S = 300.0
+    """A page left alone this long is loaded again before use: after 18 idle minutes its
+    connection was dead and messages sent on it got no answer for 75 s (2026-12-23)."""
+
+    async def _wake_page(self, tab: _Tab) -> bool:
+        """Reload the open thread when it has been idle for long. False: it did not come back."""
+        if time.monotonic() - tab.used_at < self._IDLE_RELOAD_S:
+            return True
+        url = await self._href(tab)
+        if not is_thread_url(url):
+            return False
+        log.info("reloading a page idle for %.0fs", time.monotonic() - tab.used_at)
+        await tab.session.send("Page.navigate", {"url": url})
+        deadline = time.monotonic() + self.settings.page_ready_timeout
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+            # The old page answers until the new one replaces it, so ask for a fresh load.
+            if (await tab.session.evaluate("performance.now()") or 1e9) < 60_000 \
+                    and await self._on_thread(tab):
+                return True
+        return False
+
     async def _begin_chat(self, account: Account, req: ChatRequest):
         """Send ``req`` on the saved conversation when it continues that page."""
         hint = req.conversation_hint or ""
@@ -555,7 +580,8 @@ class BrowserDriver(MuseDriver):
             if follow and len(req.images) >= tab.image_count and (
                 tab.thread_url or await self._live_continuation(tab)
             ):
-                if await self._on_thread(tab) or await self._live_continuation(tab):
+                if (await self._on_thread(tab) or await self._live_continuation(tab)) \
+                        and await self._wake_page(tab):
                     log.info("reusing hot page %s", tab.thread_url or "open page")
                 elif tab.thread_url:
                     log.info("reopening %s", tab.thread_url)
@@ -566,7 +592,7 @@ class BrowserDriver(MuseDriver):
                 saved = account.meta.get("hot_page")
                 if isinstance(saved, dict) and (saved.get("hint") or "") == hint:
                     account.meta.pop("hot_page", None)
-                if tab.warm:
+                if tab.warm and await self._wake_page(tab):
                     log.info("using a warm thread")
                     self._forget(tab)
                 else:

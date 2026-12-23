@@ -545,3 +545,30 @@ async def test_only_accounts_that_serve_chat_are_warmed(tmp_path, monkeypatch):
         drv.prewarm(Account(id=name, meta={"kinds": kinds}))
     await asyncio.gather(*drv._warming.values())
     assert warmed == ["chat", "all"]
+
+
+@pytest.mark.parametrize(("idle", "loads", "ok"), [(10, 0, True), (1200, 1, True), (1200, 1, False)])
+async def test_a_page_idle_for_long_is_loaded_again(tmp_path, monkeypatch, fast, idle, loads, ok):
+    drv = BrowserDriver(Settings(_env_file=None, data_dir=tmp_path, page_ready_timeout=0.05))
+    sent = []
+
+    class Session(_FakeSession):
+        async def send(self, method, params=None, **_):
+            sent.append((method, params))
+            return {}
+
+        async def evaluate(self, expr, **_):
+            return 1500.0
+
+    async def href(tab):
+        return "https://muse.ai/thread/0fecd51f-5697-4391-b17c-d59387aafe51"
+
+    async def on_thread(tab):
+        return ok
+
+    monkeypatch.setattr(drv, "_href", href)
+    monkeypatch.setattr(drv, "_on_thread", on_thread)
+    tab = _Tab("a0", "ctx", "t", Session())
+    tab.used_at -= idle
+    assert await drv._wake_page(tab) is ok
+    assert [m for m, _ in sent] == ["Page.navigate"] * loads
