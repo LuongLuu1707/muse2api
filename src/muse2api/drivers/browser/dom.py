@@ -37,7 +37,9 @@ PAGE_STATE = f"""(() => {{
   return {{
     ready: document.readyState === 'complete' && !!document.querySelector({q(INPUT)})
            && (!hydration || hydration.getAttribute('data-hatch-shell-hydration-state') === 'hydrated')
-           && !body.includes('Connecting...'),
+           && !body.includes('Connecting...')
+           // The app's own error screen, e.g. after the network path changed; only a reload clears it.
+           && !/something went wrong\\s*try again/i.test(body),
     hasInput: !!document.querySelector({q(INPUT)}),
     path: location.pathname,
     head: body.slice(0, 800),

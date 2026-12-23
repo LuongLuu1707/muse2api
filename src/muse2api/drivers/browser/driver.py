@@ -596,6 +596,7 @@ class BrowserDriver(MuseDriver):
                 if elapsed > req.timeout:
                     raise UpstreamTimeout("assistant reply timed out")
                 if not got_first and elapsed > req.first_token_timeout:
+                    tab.stale = True  # its connection to muse.ai is likely dead: start from a new page
                     raise UpstreamTimeout("no first token from assistant")
                 await asyncio.sleep(POLL_INTERVAL)
                 st = await self._state(tab)
@@ -725,6 +726,7 @@ class BrowserDriver(MuseDriver):
             elif not st.get("generating") and (stable := stable + 1) >= STABLE_POLLS_DONE:
                 tab.warm = True
                 return
+        tab.stale = True
         raise UpstreamTimeout("no reply to the warm-up message")
 
     # ------------------------------------------------------------ media
