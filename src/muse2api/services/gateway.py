@@ -10,7 +10,7 @@ from typing import TypeVar
 from ..accounts.model import Account
 from ..accounts.pool import AccountPool, Lease
 from ..drivers.base import ChatRequest, ImageRequest, MediaResult, MuseDriver, VideoRequest
-from ..errors import UpstreamError
+from ..errors import UpstreamError, UpstreamRegionBlocked
 from ..upstream.egress import Egress
 from .request_log import note_account
 
@@ -18,6 +18,11 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 _ANONYMOUS = Account(id="anonymous", label="driver without accounts")
+
+
+REGION_RETRIES = 2
+"""muse.ai refuses videos by country at random: of three sent together from one account and one
+address, one was refused and two were made (2026-12-23)."""
 
 
 class Gateway:
@@ -84,4 +89,13 @@ class Gateway:
 
     async def generate_video(self, req: VideoRequest) -> MediaResult:
         await self.egress.require_video_country()
-        return await self._run(lambda acc: self.driver.generate_video(acc, req), kind="video")
+        for left in range(REGION_RETRIES, -1, -1):
+            try:
+                return await self._run(lambda acc: self.driver.generate_video(acc, req),
+                                       kind="video")
+            except UpstreamRegionBlocked as exc:
+                if not left:
+                    raise
+                log.warning("video refused by country, trying again (%d left): %.120s", left, exc)
+                await self.egress.require_video_country()
+        raise AssertionError("unreachable")

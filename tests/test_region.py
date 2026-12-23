@@ -379,6 +379,34 @@ async def test_video_is_checked_before_an_account_is_used_and_images_are_not(mon
     assert calls == ["image"]
 
 
+@pytest.mark.parametrize("refusals", [1, 2, 3])
+async def test_a_random_country_refusal_is_tried_again(monkeypatch, refusals):
+    calls = []
+
+    class Driver:
+        requires_account = False
+
+        async def generate_video(self, acc, req):
+            calls.append("video")
+            if len(calls) <= refusals:
+                raise UpstreamRegionBlocked(REFUSALS[3])
+            return MediaResult(data=b"v", mime="video/mp4", kind="video")
+
+    class Pool:
+        @staticmethod
+        def all():
+            return []
+
+    gw = Gateway(Pool(), Driver(), egress=_egress(monkeypatch, ["US"] * 9))
+    req = VideoRequest(prompt="x", model="m")
+    if refusals == 3:
+        with pytest.raises(UpstreamRegionBlocked):
+            await gw.generate_video(req)
+    else:
+        assert (await gw.generate_video(req)).data == b"v"
+    assert len(calls) == min(refusals + 1, 3)
+
+
 @pytest.mark.parametrize("cls", [BrowserDriver, http_mod.HttpDriver])
 async def test_session_renewal_uses_the_configured_proxy(cls, tmp_path, monkeypatch):
     seen = []
