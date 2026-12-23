@@ -125,6 +125,26 @@ async def test_browser_waits_out_a_retry_after_a_region_error(browser):
                                  ]) == VIDEO
 
 
+# Live, 2026-12-23: the page looked idle between the first try and the retry.
+RETRYING = "That first try hit a region error, so I'm retrying the real video once now."
+
+
+@pytest.mark.parametrize("text", [RETRYING, RETRIED, GAVE_UP[2]])
+async def test_browser_waits_for_an_announced_retry_while_the_page_looks_idle(browser, text):
+    assert await _wait(browser, [_state([text]), _state([text]), _state([text], generating=True),
+                                 _state([text, "Here's your video"], attachments=[VIDEO])]) == VIDEO
+
+
+async def test_browser_gives_up_on_a_retry_that_never_comes(browser, monkeypatch):
+    monkeypatch.setitem(browser._MEDIA_GRACE, "video", 0.05)
+    with pytest.raises(UpstreamRegionBlocked, match="retrying the real video"):
+        await _wait(browser, [_state([RETRYING])])
+
+
+def test_only_an_announced_retry_leaves_the_outcome_open():
+    assert not any(muse.is_retrying(t) for t in [*REFUSALS, GAVE_UP[3]])
+
+
 async def test_browser_text_refusal_is_not_asked_for_an_attachment(browser, monkeypatch):
     async def send(tab, text):
         raise AssertionError("asked for a file that cannot exist")
@@ -218,6 +238,15 @@ async def test_http_rejects_a_draft_and_takes_a_real_video(tmp_path, monkeypatch
     for commentary in ("", RETRIED):
         assert await _follow(tmp_path, monkeypatch, GwTurn(
             answer="Here's your video", commentary=commentary, **done)) == files
+
+
+async def test_http_waits_for_an_announced_retry(tmp_path, monkeypatch):
+    done = {"answer_ready": True, "answer_final": True, "status": "completed"}
+    monkeypatch.setitem(http_mod.MEDIA_GRACE_S, "video", 0.05)
+    started = asyncio.get_event_loop().time()
+    with pytest.raises(UpstreamRegionBlocked):
+        await _follow(tmp_path, monkeypatch, GwTurn(answer=RETRYING, files=[], **done))
+    assert asyncio.get_event_loop().time() - started >= 0.05
 
 
 # ---------------------------------------------------------------- egress

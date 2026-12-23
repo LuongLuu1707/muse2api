@@ -764,6 +764,7 @@ class BrowserDriver(MuseDriver):
         started = time.monotonic()
         text_done_at: float | None = None
         attached_at: float | None = None
+        retry_since: float | None = None
         denied = asked_to_attach = busy = False
         while True:
             elapsed = time.monotonic() - started
@@ -791,7 +792,13 @@ class BrowserDriver(MuseDriver):
                     refusal = muse.region_refusal(st.get("agentTexts", [])[first_reply:],
                                                   has_media=bool(fresh or posters))
                     if refusal:
+                        retry_since = retry_since or time.monotonic()
+                        if (muse.is_retrying(refusal)
+                                and time.monotonic() - retry_since < grace):
+                            continue
                         raise UpstreamRegionBlocked(refusal[:300])
+                else:
+                    retry_since = None
                 if posters and not fresh and (opened := await self._open_video(tab)):
                     return opened
             if fresh:

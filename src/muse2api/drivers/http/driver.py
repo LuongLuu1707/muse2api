@@ -327,13 +327,17 @@ class HttpDriver(MuseDriver):
         return f"{verb}{suffix}: {prompt}"
 
     @staticmethod
-    def _check_region(kind: str, turn: GwTurn, *, has_media: bool) -> None:
+    def _check_region(kind: str, turn: GwTurn, *, has_media: bool, waited: float) -> bool:
+        """Raise when Muse refused the video by country. False: it is still retrying."""
         if kind != "video":
-            return
+            return True
         refusal = muse.region_refusal([*turn.commentary.split("\n\n"), turn.answer],
                                       has_media=has_media)
         if refusal:
+            if muse.is_retrying(refusal) and waited < MEDIA_GRACE_S["video"]:
+                return False
             raise UpstreamRegionBlocked(refusal[:300])
+        return True
 
     async def _follow_media(self, account: Account, sid: str, kind: str, timeout: float,
                             on_progress, cancel: asyncio.Event | None) -> list[GwFile]:
@@ -369,13 +373,16 @@ class HttpDriver(MuseDriver):
                         if sig != files_sig:
                             files_sig, files_since = sig, time.monotonic()
                         if done or time.monotonic() - files_since >= SETTLE_S.get(kind, 6.0):
-                            self._check_region(kind, turn, has_media=True)
-                            return got
+                            if self._check_region(kind, turn, has_media=True,
+                                                  waited=time.monotonic() - files_since):
+                                return got
                     elif done:
                         if turn.status == "failed":
                             _raise_signal(None, turn.text or "Muse reported the task failed")
-                        self._check_region(kind, turn, has_media=False)
                         no_media_since = no_media_since or time.monotonic()
+                        if not self._check_region(kind, turn, has_media=False,
+                                                  waited=time.monotonic() - no_media_since):
+                            continue
                         text = turn.text
                         background = (kind == "video" and _STILL_MAKING.search(text)
                                       and not _GAVE_UP.search(text))

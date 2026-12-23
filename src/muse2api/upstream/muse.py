@@ -79,6 +79,17 @@ def region_refusal(replies: list[str], *, has_media: bool) -> str | None:
     return refusal
 
 
+# "That first try hit a region error, so I'm retrying the real video once now."
+_RETRYING = re.compile(
+    r"\bretrying\b|\btrying (?:\w+ ){0,3}(?:again|once more)\b|đang thử (?:\w+ ){0,3}lại", re.I)
+
+
+def is_retrying(refusal: str) -> bool:
+    """The refusal announces another try: the outcome is still open. The page can look idle
+    between the two tries, so give the retry time before believing the refusal."""
+    return bool(_RETRYING.search(refusal))
+
+
 def cookie_header(cookies: dict[str, str]) -> str:
     return "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
 
