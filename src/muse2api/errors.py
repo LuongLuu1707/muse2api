@@ -77,6 +77,13 @@ class UpstreamQuotaError(UpstreamError):
     code = "upstream_quota_exhausted"
 
 
+class UpstreamVideoLimit(UpstreamError):
+    """The account used up its video allowance; chat and images still work on it."""
+
+    status_code = 429
+    code = "video_limit"
+
+
 class UpstreamTimeout(UpstreamError):
     status_code = 504
     code = "upstream_timeout"

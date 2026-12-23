@@ -35,6 +35,7 @@ from ...errors import (
     UpstreamRefused,
     UpstreamRegionBlocked,
     UpstreamTimeout,
+    UpstreamVideoLimit,
 )
 from ...upstream import muse
 from ..base import (
@@ -464,7 +465,8 @@ class BrowserDriver(MuseDriver):
             # matching it cooled down accounts whose images muse.ai went on to deliver.
             # Only a finished agent reply that says so counts; anything else is logged.
             reply = state.get("lastText", "")
-            if not state.get("generating") and hit in reply.lower():
+            if (not state.get("generating") and hit in reply.lower()
+                    and not muse.video_limit([reply])):  # only video is used up
                 log.warning("quota hint %r in reply on %s: %s", hit,
                             tab.thread_url or "new thread", snippet)
                 raise UpstreamQuotaError(f"muse.ai reports the account is out of quota: …{snippet}…")
@@ -788,6 +790,9 @@ class BrowserDriver(MuseDriver):
                     attached_at = attached_at or time.monotonic()
                     if time.monotonic() - attached_at < self._ATTACHED_SETTLE_S:
                         continue
+                if not (fresh or posters or st.get("generating")) and (
+                        limit := muse.video_limit(st.get("agentTexts", [])[first_reply:])):
+                    raise UpstreamVideoLimit(limit[:300])
                 if fresh or posters or not st.get("generating"):
                     refusal = muse.region_refusal(st.get("agentTexts", [])[first_reply:],
                                                   has_media=bool(fresh or posters))

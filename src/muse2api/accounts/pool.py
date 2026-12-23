@@ -20,7 +20,13 @@ from typing import Protocol
 
 from ..services.routing import pinned_account
 
-from ..errors import NoAccountAvailable, UpstreamAuthError, UpstreamQuotaError, UpstreamTimeout
+from ..errors import (
+    NoAccountAvailable,
+    UpstreamAuthError,
+    UpstreamQuotaError,
+    UpstreamTimeout,
+    UpstreamVideoLimit,
+)
 from .model import Account, AccountStatus
 from .store import AccountStore
 
@@ -28,6 +34,8 @@ log = logging.getLogger(__name__)
 
 WAKE_BLOCK_KIND = "video"
 WAKE_BLOCK_SECONDS = 600
+VIDEO_LIMIT_SECONDS = 6 * 3600
+"""muse.ai does not say when the 7-day video allowance opens again: look every 6 hours."""
 """How long an account whose VM wake was not confirmed is skipped for video: a video
 on a VM that is not RUNNING stalls for minutes."""
 
@@ -45,6 +53,13 @@ def _pin_matches(acc: Account, pin: str | None) -> bool:
 
 def _kind_blocked_until(acc: Account, kind: str) -> float:
     return float((acc.meta.get("kind_blocked_until") or {}).get(kind, 0.0))
+
+
+def block_kind(acc: Account, kind: str, seconds: float) -> None:
+    """Send no ``kind`` to the account for a while when another account can take it."""
+    blocks = dict(acc.meta.get("kind_blocked_until") or {})
+    blocks[kind] = max(blocks.get(kind, 0.0), time.time() + seconds)
+    acc.meta["kind_blocked_until"] = blocks
 
 
 def note_wake(acc: Account, session_meta: dict) -> None:
@@ -277,6 +292,9 @@ class AccountPool:
         if isinstance(error, UpstreamAuthError):
             acc.status = AccountStatus.INVALID
             log.warning("account %s marked invalid: %s", acc.id, error)
+        elif isinstance(error, UpstreamVideoLimit):
+            block_kind(acc, "video", VIDEO_LIMIT_SECONDS)
+            log.warning("account %s used up its video allowance", acc.id)
         elif isinstance(error, UpstreamQuotaError):
             acc.status = AccountStatus.COOLING
             acc.cooldown_until = time.time() + max(self.cooldown, 3600)

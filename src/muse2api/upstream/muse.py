@@ -56,7 +56,7 @@ def wake_confirm_seconds() -> float:
 _REGION_REFUSAL = re.compile(
     r"(?:\bnot |n['\u2019]t |\bun)(?:currently )?(?:available|supported|offered)\b[^.\n]{0,80}"
     r"\b(?:country|region)\b"
-    r"|\bregion(?:al)?[ -](?:error|block|lock|restriction)"
+    r"|\bregion(?:al)?[ -](?:error|block|lock|restriction|unavailab)"
     r"|không (?:được )?(?:khả dụng|hỗ trợ|có sẵn)[^.\n]{0,80}(?:quốc gia|khu vực)", re.I)
 
 
@@ -88,6 +88,17 @@ def is_retrying(refusal: str) -> bool:
     """The refusal announces another try: the outcome is still open. The page can look idle
     between the two tries, so give the retry time before believing the refusal."""
     return bool(_RETRYING.search(refusal))
+
+
+# "generation stopped because the 7-day video limit was reached, so no MP4 was produced."
+_VIDEO_LIMIT = re.compile(
+    r"\bvideo (?:generation |creation )?(?:limit|quota|allowance)\b"
+    r"|(?:giới hạn|hạn mức|hết lượt) (?:tạo )?video", re.I)
+
+
+def video_limit(replies: list[str]) -> str | None:
+    """The reply that says the account's video allowance is used up, or None."""
+    return next((t for t in reversed(replies) if _VIDEO_LIMIT.search(t or "")), None)
 
 
 def cookie_header(cookies: dict[str, str]) -> str:

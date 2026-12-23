@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import httpx
 import pytest
 
-from muse2api.accounts import Account
+from muse2api.accounts import Account, AccountPool, JsonAccountStore
 from muse2api.config import Settings
 from muse2api.drivers.base import MediaResult, VideoRequest
 from muse2api.drivers.browser.driver import BrowserDriver, _Tab
 from muse2api.drivers.http import driver as http_mod
 from muse2api.drivers.http.events import GwFile, GwTurn
-from muse2api.errors import UpstreamRegionBlocked
+from muse2api.errors import UpstreamRegionBlocked, UpstreamVideoLimit
 from muse2api.services.gateway import Gateway
 from muse2api.upstream import egress as egress_mod
 from muse2api.upstream import muse
@@ -141,6 +142,37 @@ async def test_browser_gives_up_on_a_retry_that_never_comes(browser, monkeypatch
         await _wait(browser, [_state([RETRYING])])
 
 
+# Live, 2026-12-23: chat and images went on working on the account.
+LIMITS = [
+    "I don't have a final video file to attach for this one — generation stopped because the 7-day "
+    "video limit was reached, so no MP4 was produced.\n\nI can try again later when the limit resets.",
+    "The real video didn't generate this time — the 7-day video limit has been reached. Want a still "
+    "image of the beige linen shirt instead?",
+]
+
+
+@pytest.mark.parametrize("text", LIMITS)
+async def test_browser_reports_a_used_up_video_allowance_at_once(browser, monkeypatch, text):
+    async def send(tab, text):
+        raise AssertionError("asked for a file that cannot exist")
+
+    monkeypatch.setattr(browser, "_send", send)
+    with pytest.raises(UpstreamVideoLimit, match="7-day video limit"):
+        await _wait(browser, [_state(["On it", text])])
+    assert await _wait(browser, [_state([text], attachments=[VIDEO])]) == VIDEO
+
+
+async def test_a_used_up_video_allowance_leaves_chat_and_images_alone(tmp_path):
+    pool = AccountPool(JsonAccountStore(tmp_path / "a.json"))
+    for i in ("a0", "a1"):
+        await pool.upsert(Account(id=i, cookies={"hatch_sess": "s"}))
+    acc = pool.get("a0")
+    await pool.release(acc, UpstreamVideoLimit(LIMITS[0]))
+    assert acc.is_available(time.time())
+    assert {a.id for a in pool._candidates((), "video")[0]} == {"a1"}
+    assert {a.id for a in pool._candidates((), "image")[0]} == {"a0", "a1"}
+
+
 def test_only_an_announced_retry_leaves_the_outcome_open():
     assert not any(muse.is_retrying(t) for t in [*REFUSALS, GAVE_UP[3]])
 
@@ -238,6 +270,12 @@ async def test_http_rejects_a_draft_and_takes_a_real_video(tmp_path, monkeypatch
     for commentary in ("", RETRIED):
         assert await _follow(tmp_path, monkeypatch, GwTurn(
             answer="Here's your video", commentary=commentary, **done)) == files
+
+
+async def test_http_reports_a_used_up_video_allowance(tmp_path, monkeypatch):
+    done = {"answer_ready": True, "answer_final": True, "status": "completed", "files": []}
+    with pytest.raises(UpstreamVideoLimit):
+        await _follow(tmp_path, monkeypatch, GwTurn(answer=LIMITS[1], **done))
 
 
 async def test_http_waits_for_an_announced_retry(tmp_path, monkeypatch):

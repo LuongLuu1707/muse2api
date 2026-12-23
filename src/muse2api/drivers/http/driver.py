@@ -33,6 +33,7 @@ from ...errors import (
     UpstreamRefused,
     UpstreamRegionBlocked,
     UpstreamTimeout,
+    UpstreamVideoLimit,
 )
 from ...upstream import muse
 from ..base import (
@@ -377,6 +378,9 @@ class HttpDriver(MuseDriver):
                                                   waited=time.monotonic() - files_since):
                                 return got
                     elif done:
+                        if kind == "video" and (limit := muse.video_limit(
+                                [*turn.commentary.split("\n\n"), turn.answer])):
+                            raise UpstreamVideoLimit(limit[:300])
                         if turn.status == "failed":
                             _raise_signal(None, turn.text or "Muse reported the task failed")
                         no_media_since = no_media_since or time.monotonic()
